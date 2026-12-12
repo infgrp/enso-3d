@@ -102,13 +102,13 @@ function mkCloud(root) {
   const parts = [], S = (x, y, z, d, sy = 1) => { const s = B.MeshBuilder.CreateSphere("cl", { diameter: d, segments: 10 }, scene); s.position.set(x, y, z); s.scaling.y = sy; parts.push(s); };
   S(0, 2.9, 0, 2.6, 0.55); S(-1.1, 2.8, 0.3, 1.8, 0.6); S(1.1, 2.85, -0.2, 1.9, 0.6); S(0, 3.7, 0, 2.0); S(-0.5, 4.5, 0.2, 1.7); S(0.45, 4.3, -0.3, 1.6); S(0, 5.2, 0, 1.5);
   S(0, 5.95, 0, 3.4, 0.3); S(-1.2, 5.9, 0.2, 2.0, 0.3); S(1.3, 5.92, -0.1, 2.1, 0.3);
-  const m = B.Mesh.MergeMeshes(parts, true); m.material = M("#f2f5fa", { e: 0.6, s: 0.05 }); m.metadata = { info: INFO.cloud }; m.parent = root;
+  let m, cm = null; if (REAL()) { parts.forEach((p) => p.dispose()); cm = cloudMat("#ffffff", 2.3, 6.1); m = puffs(realCloudParts(), root, cm, INFO.cloud); } else { m = B.Mesh.MergeMeshes(parts, true); m.material = M("#f2f5fa", { e: 0.6, s: 0.05 }); m.metadata = { info: INFO.cloud }; m.parent = root; }
   const rain = new Dyn(cylM(5), 46, "#a9d4ff", null, UNLIT); rain.m.parent = root;
   const ph = Array.from({ length: 46 }, () => [rr(-1.5, 1.5), rr(-1.2, 1.2), rnd()]);
-  return { m, rain, ph, x: 0, k: 0 };
+  return { m, rain, ph, x: 0, k: 0, cm };
 }
 function setCloud(c, x, z, k, surf, time) {
-  c.x = x; c.k = k; c.m.setEnabled(k > 0.06); c.m.position.set(x, 0, z); c.m.scaling.set(0.55 + 0.5 * k, 0.75 + 0.25 * k, 0.55 + 0.5 * k);
+  c.x = x; c.k = k; if (c.cm) { c.cm.setFloat("dark", clamp(k)); c.cm.setVector3("cam", camera.position); } c.m.setEnabled(k > 0.06); c.m.position.set(x, 0, z); c.m.scaling.set(0.55 + 0.5 * k, 0.75 + 0.25 * k, 0.55 + 0.5 * k);
   const top = 2.6 * (0.75 + 0.25 * k), p = new V(), d = v3(0.12, -1, 0);
   for (let i = 0; i < c.ph.length; i++) {
     const q = c.ph[i]; if (k < 0.25 || i > c.ph.length * k) { c.rain.hide(i); continue; }
@@ -129,19 +129,27 @@ class Block {
     for (let i = 0; i <= NXT; i++) for (let j = 0; j < 2; j++) { pos.push(-XW + (2 * XW * i) / NXT, 0, j ? ZW : -ZW); uv.push(i / NXT, j); }
     for (let i = 0; i < NXT; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     const top = (this.top = new B.Mesh("topM", scene)); const vd = new B.VertexData(); vd.positions = pos; vd.uvs = uv; vd.indices = idx; vd.normals = pos.map((_, k) => (k % 3 === 1 ? 1 : 0)); vd.applyToMesh(top, true);
-    top.material = unlitTex(this.topDT); top.parent = root; top.metadata = { info: INFO.map }; this.topPos = pos; this.NXT = NXT;
+    top.material = REAL() ? (this.seaM = seaMat(this.topDT)) : unlitTex(this.topDT); top.parent = root; top.metadata = { info: INFO.map }; this.topPos = pos; this.NXT = NXT;
     // 앞면(적도 연직 단면)
     this.FW = 512; this.FH = 176; this.fTop = 0.5;
     this.secDT = new B.DynamicTexture("sec", { width: this.FW, height: this.FH }, scene, true); this.secImg = this.secDT.getContext().createImageData(this.FW, this.FH);
     const sec = B.MeshBuilder.CreatePlane("secM", { width: 2 * XW, height: this.fTop + HO }, scene); sec.position.set(0, (this.fTop - HO) / 2, -ZW); sec.material = unlitTex(this.secDT, true); sec.parent = root; sec.metadata = { info: INFO.sea };
     // 바다 몸통과 육지
     const body = B.MeshBuilder.CreateBox("body", { width: 2 * XW, height: HO - 0.7, depth: 2 * ZW - 0.04 }, scene); body.position.set(0, -HO / 2 - 0.35, 0.03); body.material = M("#0d2c5c", { e: 0.25, s: 0.05 }); body.parent = root; body.isPickable = false;
+    if (REAL()) {
+      const le = (this.landE = terrain(XW, XW + EW, hEast, (x) => smooth(0.6, 0.8, (x - XW) / EW))); le.material = this.landEM = landMat(this.s); le.parent = root; le.metadata = { info: INFO.sam };
+      const lw = (this.landW = terrain(-XW - WW, -XW, hWest, () => 1, 18)); lw.material = this.landWM = landMat(this.s); lw.parent = root; lw.metadata = { info: INFO.ind };
+      const dp = B.MeshBuilder.CreatePlane("deep", { width: 2 * XW, height: HO }, scene); dp.position.set(0, -HO / 2, -ZW - 0.03); dp.material = this.deepM = deepMat(); dp.parent = root; dp.isPickable = false;
+      this.smokeM = cloudMat("#74675c", 0.5, 3.8, 0.75); this.smoke = puffs([[0, 0.8, 0, 0.6], [0.25, 1.3, 0.1, 0.8], [0.6, 1.9, 0.1, 1.0], [1.0, 2.5, 0.2, 1.2], [1.5, 3.0, 0.1, 1.4], [2.1, 3.3, 0.2, 1.5], [0.1, 0.8, 2.4, 0.5], [0.3, 1.3, 2.5, 0.7], [0.7, 1.8, 2.5, 0.9], [1.2, 2.3, 2.6, 1.1]], root, this.smokeM, "<b>산불 연기</b> — 엘니뇨 때 인도네시아·오스트레일리아 쪽은 하강 기류 아래 놓여 비가 줄고, 숲이 메말라 큰 산불이 나기 쉽다(1997년 인도네시아 산불과 연무).");
+      this.smoke.position.set(-XW - 1.5, 0.3, -1.6);
+    } else {
     const sam = B.MeshBuilder.CreateBox("sam", { width: 1.6, height: HO + 0.55, depth: 2 * ZW }, scene); sam.position.set(XW + 0.8, (0.55 - HO) / 2, 0); sam.material = M("#7a5a3c", { e: 0.25, s: 0.05 }); sam.parent = root; sam.metadata = { info: INFO.sam };
     seed = 11; const and = []; for (let k = 0; k < 9; k++) { const c = B.MeshBuilder.CreateCylinder("an", { height: rr(0.5, 1.1), diameterTop: 0, diameterBottom: rr(0.9, 1.3), tessellation: 7 }, scene); c.position.set(XW + rr(0.7, 1.1), 0.55 + 0.3, -ZW + 0.5 + k * 0.88); and.push(c); }
     const andes = B.Mesh.MergeMeshes(and, true); andes.material = M("#8d7458", { e: 0.25, s: 0.05 }); andes.parent = root; andes.metadata = { info: INFO.sam };
     const ind = B.MeshBuilder.CreateBox("ind", { width: 1.2, height: HO + 0.28, depth: 2 * ZW }, scene); ind.position.set(-XW - 0.6, (0.28 - HO) / 2, 0); ind.material = M("#4f7a45", { e: 0.25, s: 0.05 }); ind.parent = root; ind.metadata = { info: INFO.ind };
+    }
     // 대기 뒤판(높이감)
-    const back = B.MeshBuilder.CreatePlane("back", { width: 2 * XW + 2.8, height: HA }, scene); back.position.set(0.2, HA / 2, ZW); const bm = new B.StandardMaterial("bk", scene); bm.disableLighting = true; bm.emissiveColor = new C3(0.35, 0.55, 0.85); bm.alpha = 0.1; bm.backFaceCulling = false; back.material = bm; back.parent = root; back.isPickable = false; trash.push(bm);
+    const back = B.MeshBuilder.CreatePlane("back", { width: 2 * XW + 2.8, height: HA }, scene); back.position.set(0.2, HA / 2, ZW); const bm = REAL() ? unlitTex(skyTex(), true) : new B.StandardMaterial("bk", scene); if (!REAL()) { bm.disableLighting = true; bm.emissiveColor = new C3(0.35, 0.55, 0.85); bm.alpha = 0.1; bm.backFaceCulling = false; } back.material = bm; back.parent = root; back.isPickable = false; trash.push(bm);
     // 대기·해수 입자
     seed = 5; this.NA = this.full ? 520 : 300; this.ap = new Float32Array(this.NA * 3);
     for (let i = 0; i < this.NA; i++) { this.ap[i * 3] = rr(-XW, XW); this.ap[i * 3 + 1] = rr(0.03, 0.97); this.ap[i * 3 + 2] = rr(-ZW + 0.3, ZW - 0.5); }
@@ -191,10 +199,10 @@ class Block {
       for (let x = 0; x < W; x++) {
         const k = (r * W + x) * 4, xi = col[x * 2 + 1], e15 = xi * Math.sqrt(xi);
         const off = 29.2 + ((lat > 0 ? 27.6 : 23.6) - 29.2) * e15 + Math.max(o.a, -1) * 0.45 * xi - pole, T = w * col[x * 2] + (1 - w) * off;
-        tcol(T, c);
-        if (src) { const R = src[k], G = src[k + 1], Bl = src[k + 2]; if (Bl > R + 8 && Bl >= G - 6) { t[k] = c[0] * 0.86 + R * 0.3; t[k + 1] = c[1] * 0.86 + G * 0.3; t[k + 2] = c[2] * 0.86 + Bl * 0.3; } else { t[k] = Math.min(255, R * 1.35 + 14); t[k + 1] = Math.min(255, G * 1.35 + 14); t[k + 2] = Math.min(255, Bl * 1.35 + 14); } }
+        tcol(T, c); let al = src ? 140 : 255;
+        if (src) { const R = src[k], G = src[k + 1], Bl = src[k + 2]; if (Bl > R + 8 && Bl >= G - 6) { al = 255; t[k] = c[0] * 0.86 + R * 0.3; t[k + 1] = c[1] * 0.86 + G * 0.3; t[k + 2] = c[2] * 0.86 + Bl * 0.3; } else { t[k] = Math.min(255, R * 1.35 + 14); t[k + 1] = Math.min(255, G * 1.35 + 14); t[k + 2] = Math.min(255, Bl * 1.35 + 14); } }
         else { t[k] = c[0]; t[k + 1] = c[1]; t[k + 2] = c[2]; }
-        t[k + 3] = 255;
+        t[k + 3] = al;
       }
     }
     const tg = this.topDT.getContext(); tg.putImageData(this.topImg, 0, 0);
@@ -213,12 +221,16 @@ class Block {
     const uw = 2.3 * Math.max(0, o.Bo); this.aUpw.setEnabled(uw > 0.3); this.aUpw.position.set(XW - 0.75, -3.6, -ZW - 0.14); this.aUpw.scaling.set(Math.min(uw, 3.2), 1.6, 0.4);
     const cu = -2.6 * o.Bo; this.aCur.setEnabled(Math.abs(cu) > 0.25); this.aCur.position.set(1.5 - cu / 2, eta(o, 0) - 0.42, -ZW - 0.14); this.aCur.scaling.set(cu, 1.2, 0.4);
     this.trade0 = tradeOf(o, this.F) / TRADE0;
+    if (this.seaM) { this.seaM.setFloat("flow", clamp(this.trade0 * 1.3, 0.12, 2.2)); this.landWM.setFloat("dry", smooth(0.6, 2.0, this.cur)); this.landEM.setFloat("wet", smooth(0.7, 2.0, this.cur)); }
   }
   step(dt) {
     const d = this.tgt - this.cur;
     if (Math.abs(d) > 0.002) { this.cur += d * (1 - Math.exp(-dt * 3)); if (Math.abs(this.tgt - this.cur) <= 0.002) this.cur = this.tgt; this.o = derive(this.cur); this.dirty = true; }
     if (this.dirty) { this.paint(); this.dirty = false; }
-    this.time += dt; const o = this.o, F = this.F, Wv = this.W, p = this._p, dir = this._d, ap = this.ap, PI = Math.PI;
+    this.time += dt;
+    if (this.seaM) { this.sstK = (this.sstK || 0) + ((SSTV ? 1 : 0) - (this.sstK || 0)) * Math.min(1, dt * 4); const cp = camera.position; this.seaM.setFloat("t", this.time); this.seaM.setFloat("sst", this.sstK); this.seaM.setFloat("sc", this.s); this.seaM.setVector3("cam", cp);
+      this.deepM.setFloat("t", this.time); this.deepM.setFloat("upw", Math.max(0, this.o.Bo)); const dr = smooth(0.7, 2.0, this.cur); this.smoke.setEnabled(dr > 0.08); this.smoke.scaling.set(0.6 + 0.4 * dr, 0.35 + 0.65 * dr, 1); this.smoke.position.x = -XW - 1.5 + 0.12 * Math.sin(this.time * 0.6); this.smokeM.setVector3("cam", cp); this.smokeM.setFloat("dark", 0); this.smokeM.setFloat("al", 0.75 * dr); }
+    const o = this.o, F = this.F, Wv = this.W, p = this._p, dir = this._d, ap = this.ap, PI = Math.PI;
     // 대기 입자: dx/dt = A·F·π·cos(πζ), dζ/dt = A·w·sin(πζ)
     for (let i = 0; i < this.NA; i++) {
       let x = ap[i * 3], z = ap[i * 3 + 1];
@@ -275,10 +287,118 @@ function refreshTags(b) {
   if (b.tTr) b.tTr.el.innerHTML = b.trade0 > 0.12 ? `무역풍 (평상시의 ${Math.round(b.trade0 * 100)} %)` : "무역풍이 거의 멎음";
 }
 
+// ═════════════════════════ 사실적으로 보기: 물결치는 바다, 사진 재질의 땅, 부피감 있는 구름 ═════════════════════════
+const QS = new URLSearchParams(location.search);
+let LOOK = QS.get("look") === "flat" ? "flat" : "real", SSTV = false;   // SSTV: 바다 윗면을 수온 색으로
+const REAL = () => LOOK === "real";
+const SUN = new V(0.4, -0.7, 1).normalize();
+const BT = {}; const btex = (f) => BT[f] || (BT[f] = new B.Texture(`textures/${f}.jpg`, scene));
+const VSR = `precision highp float; attribute vec3 position; attribute vec3 normal; attribute vec2 uv; attribute vec4 color; uniform mat4 world; uniform mat4 worldViewProjection;
+varying vec3 vP; varying vec3 vN; varying vec2 vUV; varying vec3 vL; varying vec4 vC;
+void main(){ vec4 w = world * vec4(position, 1.0); vP = w.xyz; vN = normalize((world * vec4(normal, 0.0)).xyz); vUV = uv; vL = position; vC = color; gl_Position = worldViewProjection * vec4(position, 1.0); }`;
+for (const n of ["eSea", "eDeep", "eLand", "eCloud", "eAtm"]) B.Effect.ShadersStore[n + "VertexShader"] = VSR;
+// 바다 윗면: 잔물결 노멀, 프레넬 하늘 반사, 햇빛 반짝임. tMap = 지도 + 수온 색(알파가 낮으면 육지)
+B.Effect.ShadersStore.eSeaFragmentShader = `precision highp float; varying vec3 vP; varying vec2 vUV; uniform sampler2D tMap; uniform vec3 cam; uniform vec3 sun; uniform float t; uniform float sst; uniform float flow; uniform float sc;
+float w(vec2 p){ p.x += t * flow * 0.55; p += 0.45 * vec2(sin(p.y * 0.63 + t * 0.21) + 0.5 * sin(p.y * 1.9 + p.x * 0.4), cos(p.x * 0.57 - t * 0.17) + 0.5 * sin(p.x * 1.7 - p.y * 0.6)); p *= 1.5; return sin(p.x * 2.1 + t * 1.1) + sin(p.y * 2.7 - t * 0.9) + 0.6 * sin((p.x + p.y) * 4.3 + t * 1.7) + 0.4 * sin((p.x * 1.3 - p.y * 2.2) * 5.1 - t * 2.1) + 0.25 * sin(p.x * 11.0 + p.y * 9.0 + t * 2.9) + 0.15 * sin(p.x * 23.0 - p.y * 19.0 - t * 3.6); }
+void main(){ vec4 m = texture2D(tMap, vUV);
+  if (m.a < 0.8) { gl_FragColor = vec4(m.rgb * 0.95, 1.0); return; }
+  vec2 p = vP.xz / sc; float e = 0.03; float hx = w(p + vec2(e, 0.0)) - w(p - vec2(e, 0.0)), hz = w(p + vec2(0.0, e)) - w(p - vec2(0.0, e));
+  vec3 n = normalize(vec3(-hx * 0.2, 1.0, -hz * 0.2)); vec3 V = normalize(cam - vP); if (V.y < 0.0) n.y = -n.y;
+  float f = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 4.0); vec3 R = reflect(-V, n);
+  vec3 sky = mix(vec3(0.42, 0.58, 0.8), vec3(0.85, 0.92, 1.0), clamp(abs(R.y), 0.0, 1.0)); float sp = pow(max(dot(reflect(sun, n), V), 0.0), 90.0);
+  float warm = smoothstep(-0.35, 0.55, m.r - m.b);
+  vec3 nat = mix(vec3(0.015, 0.11, 0.3), vec3(0.04, 0.4, 0.5), warm) * (0.9 + 0.1 * n.x * 4.0);
+  vec3 base = mix(nat, m.rgb * (0.92 + 0.3 * (n.x + n.z)), sst); float k = 1.0 - 0.65 * sst;
+  gl_FragColor = vec4(mix(base, sky, f * k) + vec3(1.0, 0.96, 0.82) * sp * 0.75 * k, mix(0.84, 0.97, max(f, sst))); }`;
+// 단면 앞의 물속 느낌: 빛줄기, 부유물, 깊을수록 어두워짐, 동쪽 끝의 용승 흐름
+B.Effect.ShadersStore.eDeepFragmentShader = `precision highp float; varying vec2 vUV; uniform float t; uniform float upw;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main(){ float d = 1.0 - vUV.y;
+  float sh = pow(0.5 + 0.5 * sin(vUV.x * 46.0 + d * 7.0 + sin(vUV.x * 13.0 + t * 0.35) * 2.2 + t * 0.2), 7.0) * (1.0 - smoothstep(0.0, 0.7, d)) * 0.26;
+  vec2 g = vec2(vUV.x * 190.0 + sin(vUV.y * 9.0 + t * 0.2), vUV.y * 30.0 + t * 0.07); vec2 id = floor(g); float h = hash(id);
+  float sn = step(0.9, h) * smoothstep(0.22, 0.0, length(fract(g) - 0.5 + vec2(h - 0.95, hash(id + 3.0) - 0.5) * 0.5)) * 0.5;
+  float px = smoothstep(0.9, 0.975, vUV.x) * (1.0 - smoothstep(0.985, 1.0, vUV.x)) * smoothstep(0.98, 0.7, d) * smoothstep(0.0, 0.12, d);
+  float st = pow(0.5 + 0.5 * sin(vUV.y * 42.0 - t * 4.0 + sin(vUV.x * 160.0) * 2.5), 2.0); float pl = px * clamp(upw, 0.0, 1.6) * (0.2 + 0.5 * st);
+  float dark = 0.34 * d; vec3 col = vec3(0.75, 0.95, 1.0) * sh + vec3(0.92) * sn + vec3(0.5, 0.85, 1.0) * pl; float a = sh + sn + pl + dark;
+  gl_FragColor = vec4(col / max(a, 0.001), clamp(a, 0.0, 0.85)); }`;
+// 땅: 높이·기울기에 따라 풀·흙·모래·암석·눈. color.r = 숲(1)·해안 사막(0). dry = 숲이 메마름, wet = 사막에 풀이 돋음
+B.Effect.ShadersStore.eLandFragmentShader = `precision highp float; varying vec3 vP; varying vec3 vN; varying vec3 vL; varying vec4 vC;
+uniform sampler2D tGrass; uniform sampler2D tSoil; uniform sampler2D tRock; uniform sampler2D tSand; uniform vec3 sun; uniform float dry; uniform float wet; uniform float sc;
+void main(){ vec3 N = normalize(vN); float sl = 1.0 - abs(N.y); float h = vL.y; vec3 q = vP / sc; vec2 st = (sl > 0.75 ? (abs(N.z) > abs(N.x) ? q.xy : q.zy) : q.xz) * 0.42;
+  vec3 g = texture2D(tGrass, st).rgb, s = texture2D(tSoil, st).rgb * 1.15, r = texture2D(tRock, st * 0.8).rgb * 1.05, sd = texture2D(tSand, st).rgb;
+  vec3 forest = mix(g * vec3(0.62, 1.2, 0.5), g * vec3(1.25, 1.05, 0.45) * 0.8 + s * 0.25, dry);
+  vec3 desert = mix(sd * vec3(1.0, 0.93, 0.8), g * vec3(0.75, 1.0, 0.5), wet * 0.75);
+  vec3 c = mix(desert, forest, vC.r);
+  c = mix(c, r, clamp(smoothstep(0.75, 1.3, h) + smoothstep(0.3, 0.55, sl), 0.0, 1.0));
+  c = mix(c, vec3(0.95, 0.97, 1.0), smoothstep(1.75, 2.05, h) * (1.0 - smoothstep(0.55, 0.9, sl)));
+  if (h < 0.02) c = r * (0.82 + 0.18 * sin(h * 11.0 + texture2D(tSoil, st * 0.3).r * 5.0)) * mix(vec3(1.0), vec3(0.72, 0.6, 0.5), smoothstep(-1.0, -4.5, h));
+  float d = max(dot(N, -sun), 0.0); gl_FragColor = vec4(c * (0.72 + 0.25 * N.y + 0.95 * d), 1.0); }`;
+// 구름: 가장자리가 흐려지는 공 여러 개를 겹친다. 아래는 어둡고 위는 밝다.
+B.Effect.ShadersStore.eCloudFragmentShader = `precision highp float; varying vec3 vP; varying vec3 vN; varying vec3 vL; uniform vec3 cam; uniform vec3 sun; uniform vec3 tint; uniform float dark; uniform float y0; uniform float y1; uniform float al;
+void main(){ vec3 N = normalize(vN), V = normalize(cam - vP); float rim = pow(max(dot(N, V), 0.0), 1.7); float up = clamp((vL.y - y0) / (y1 - y0), 0.0, 1.0);
+  vec3 c = mix(vec3(0.4, 0.44, 0.54) * (1.0 - 0.5 * dark), vec3(1.0), smoothstep(0.0, 0.65, up)); c *= 0.84 + 0.2 * max(dot(N, -sun), 0.0) + 0.1 * N.y;
+  gl_FragColor = vec4(c * tint, rim * al); }`;
+B.Effect.ShadersStore.eAtmFragmentShader = `precision highp float; varying vec3 vP; varying vec3 vN; uniform vec3 cam;
+void main(){ float k = 1.0 - abs(dot(normalize(vN), normalize(cam - vP))); float a = pow(k, 2.6) * (1.0 - smoothstep(0.93, 1.0, k)); gl_FragColor = vec4(vec3(0.4, 0.68, 1.0), a * 0.85); }`;
+function atmMat() { const m = new B.ShaderMaterial("eAtm", scene, "eAtm", { attributes: ["position", "normal"], uniforms: ["world", "worldViewProjection", "cam"], needAlphaBlending: true }); m.disableDepthWrite = true; trash.push(m); return m; }
+function seaMat(dt) {
+  const m = new B.ShaderMaterial("eSea", scene, "eSea", { attributes: ["position", "normal", "uv"], uniforms: ["world", "worldViewProjection", "cam", "sun", "t", "sst", "flow", "sc"], samplers: ["tMap"], needAlphaBlending: true });
+  m.setTexture("tMap", dt); m.setVector3("sun", SUN); m.backFaceCulling = false; trash.push(m, dt); return m;
+}
+function deepMat() { const m = new B.ShaderMaterial("eDeep", scene, "eDeep", { attributes: ["position", "normal", "uv"], uniforms: ["world", "worldViewProjection", "t", "upw"], needAlphaBlending: true }); m.backFaceCulling = false; m.disableDepthWrite = true; trash.push(m); return m; }
+function landMat(sc) {
+  const m = new B.ShaderMaterial("eLand", scene, "eLand", { attributes: ["position", "normal", "uv", "color"], uniforms: ["world", "worldViewProjection", "sun", "dry", "wet", "sc"], samplers: ["tGrass", "tSoil", "tRock", "tSand"] });
+  m.setTexture("tGrass", btex("ph_aerial_grass_rock")); m.setTexture("tSoil", btex("ph_dirt")); m.setTexture("tRock", btex("ph_aerial_rocks_02")); m.setTexture("tSand", btex("ph_aerial_sand"));
+  m.setVector3("sun", SUN); m.setFloat("sc", sc); m.setFloat("dry", 0); m.setFloat("wet", 0); m.backFaceCulling = false; trash.push(m); return m;
+}
+function cloudMat(tint, y0, y1, al = 0.92) {
+  const m = new B.ShaderMaterial("eCloud", scene, "eCloud", { attributes: ["position", "normal"], uniforms: ["world", "worldViewProjection", "cam", "sun", "tint", "dark", "y0", "y1", "al"], needAlphaBlending: true });
+  m.setVector3("sun", SUN); m.setColor3("tint", C3.FromHexString(tint)); m.setFloat("dark", 0.5); m.setFloat("y0", y0); m.setFloat("y1", y1); m.setFloat("al", al); m.disableDepthWrite = true; trash.push(m); return m;
+}
+// 땅 모양: 가장자리에 아래로 내려가는 벽(단면)을 붙인 격자
+function terrain(x0, x1, hf, forest, nx = 22, nz = 44) {
+  const pos = [], col = [], uv = [], idx = [], W = nx + 3, X = (i) => x0 + ((x1 - x0) * clamp(i - 1, 0, nx)) / nx, Z = (j) => -ZW + (2 * ZW * clamp(j - 1, 0, nz)) / nz;
+  for (let j = 0; j <= nz + 2; j++) for (let i = 0; i <= nx + 2; i++) {
+    const x = X(i), z = Z(j), edge = i === 0 || j === 0 || i === nx + 2 || j === nz + 2;
+    pos.push(x, edge ? -HO : hf(x, z), z); const f = forest(x, z); col.push(f, 0, 0, 1); uv.push(i / W, j / (nz + 2));
+  }
+  for (let j = 0; j < nz + 2; j++) for (let i = 0; i < nx + 2; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const nor = []; B.VertexData.ComputeNormals(pos, idx, nor); const m = new B.Mesh("land", scene), vd = new B.VertexData(); vd.positions = pos; vd.indices = idx; vd.normals = nor; vd.colors = col; vd.uvs = uv; vd.applyToMesh(m); return m;
+}
+const EW = 3.2, WW = 2.6;
+const hEast = (x, z) => { const u = (x - XW) / EW, rg = Math.exp(-(((u - 0.52) / 0.2) ** 2)); return 0.1 + 0.06 * Math.sin(z * 3.1 + x * 2) + 2.35 * rg * (0.74 + 0.2 * Math.sin(z * 1.7 + 1) + 0.13 * Math.sin(z * 4.3 + u * 5) + 0.08 * Math.sin(z * 9.1)) + 0.3 * smooth(0.6, 1, u); };
+const hWest = (x, z) => { const u = (-XW - x) / WW; return 0.1 + 0.72 * Math.pow(Math.sin(Math.PI * clamp(u * 0.95 + 0.04)), 0.7) * (0.5 + 0.32 * Math.sin(z * 1.3 + u * 3) + 0.18 * Math.sin(z * 3.7 + 2)) + 0.05 * Math.sin(z * 7 + x * 5); };
+function skyTex() {
+  const dt = new B.DynamicTexture("sky", { width: 8, height: 256 }, scene, true), g = dt.getContext(), gr = g.createLinearGradient(0, 256, 0, 0);
+  gr.addColorStop(0, "rgba(200,222,242,.5)"); gr.addColorStop(0.3, "rgba(120,170,230,.34)"); gr.addColorStop(0.75, "rgba(50,90,170,.2)"); gr.addColorStop(1, "rgba(14,26,70,.06)");
+  g.fillStyle = gr; g.fillRect(0, 0, 8, 256); dt.update(); return dt;
+}
+function puffs(list, root, mat, info) {
+  const parts = list.map(([x, y, z, d, sy]) => { const s = B.MeshBuilder.CreateSphere("cl", { diameter: d, segments: 10 }, scene); s.position.set(x, y, z); s.scaling.y = sy || 1; return s; });
+  const m = B.Mesh.MergeMeshes(parts, true); m.material = mat; m.parent = root; if (info) m.metadata = { info }; else m.isPickable = false; return m;
+}
+function realCloudParts() {   // 적란운: 어두운 밑면, 솟는 탑, 넓게 퍼진 모루
+  const L = [[0, 2.9, 0, 2.6, 0.55], [-1.1, 2.8, 0.3, 1.8, 0.6], [1.1, 2.85, -0.2, 1.9, 0.6], [0, 3.7, 0, 2.0], [-0.5, 4.5, 0.2, 1.7], [0.45, 4.3, -0.3, 1.6], [0, 5.2, 0, 1.5], [0, 5.95, 0, 3.4, 0.3], [-1.2, 5.9, 0.2, 2.0, 0.3], [1.3, 5.92, -0.1, 2.1, 0.3]];
+  const s0 = seed; seed = 77;
+  for (let k = 0; k < 30; k++) { const y = rr(2.7, 5.6), w = y < 3.3 ? 1.5 : y > 5.1 ? 0.9 : 0.75; L.push([rr(-w, w), y, rr(-w, w) * 0.8, rr(0.8, 1.5), rr(0.75, 1)]); }
+  for (let k = 0; k < 10; k++) L.push([rr(-2.2, 2.2), rr(5.85, 6.1), rr(-1.3, 1.3), rr(1.1, 1.9), 0.32]);
+  seed = s0; return L;
+}
+function lookCard(sea) {
+  return `<div class="opts"><span class="lab">겉모습</span><button type="button" id="lkR" class="${REAL() ? "on" : ""}">사실적으로</button><button type="button" id="lkF" class="${REAL() ? "" : "on"}">구분 색으로</button></div>`
+    + (sea && REAL() ? `<div class="opts"><span class="lab">바다 윗면</span><button type="button" id="svR" class="${SSTV ? "" : "on"}">실제처럼</button><button type="button" id="svT" class="${SSTV ? "on" : ""}">수온 색</button></div>` : "");
+}
+function bindLook() {
+  const set = (l) => { if (LOOK === l) return; LOOK = l; const loop = tab.noTL, pl = TL.playing; openTab(tabK, true); if (loop || pl) setPlay(true); };
+  if ($("lkR")) { $("lkR").onclick = () => set("real"); $("lkF").onclick = () => set("flat"); }
+  const sv = (v) => { SSTV = v; if ($("svR")) { $("svR").classList.toggle("on", !v); $("svT").classList.toggle("on", v); } };
+  if ($("svR")) { $("svR").onclick = () => sv(false); $("svT").onclick = () => sv(true); }
+}
+
 // ───────── 공용 조작판 ─────────
 const PRE = [[-1.5, "라니냐"], [0, "평상시"], [1.2, "엘니뇨"], [2.4, "강한 엘니뇨"]];
-function ctrlCard() {
-  return `<section class="card"><h3>상태 고르기</h3><div class="opts" id="stB">${PRE.map((p) => `<button type="button" data-a="${p[0]}">${p[1]}</button>`).join("")}</div>
+function ctrlCard(sea) {
+  return `<section class="card"><h3>상태 고르기</h3>${lookCard(sea)}<div class="opts" id="stB">${PRE.map((p) => `<button type="button" data-a="${p[0]}">${p[1]}</button>`).join("")}</div>
     <div class="sl"><span>Niño 3.4 해역 수온 편차</span><b id="aV"></b></div>
     <input type="range" id="aS" min="-2" max="2.5" step="0.05" value="${SEL.a}" aria-label="Niño 3.4 수온 편차">
     <div class="slx"><span>−2 ℃ (라니냐)</span><span>+2.5 ℃ (엘니뇨)</span></div>
@@ -291,7 +411,7 @@ function syncCtrl() {
 }
 function bindCtrl() {
   const set = (a) => { SEL.a = a; syncCtrl(); };
-  $("aS").oninput = (e) => set(+e.target.value); $("stB").querySelectorAll("button").forEach((b) => (b.onclick = () => set(+b.dataset.a))); syncCtrl();
+  $("aS").oninput = (e) => set(+e.target.value); $("stB").querySelectorAll("button").forEach((b) => (b.onclick = () => set(+b.dataset.a))); syncCtrl(); bindLook();
 }
 const capOf = (a) => { const k = catOf(a); return `<span class="st" style="color:${CATC[k]}">${CATN[k]} <small style="font-weight:400;color:#a9b9cc">(Niño 3.4 편차 ${sgn(a, 1)} ℃)</small></span>${CAPS[k]}`; };
 const ONE = [{ t0: 0, n: "", d: "" }];
@@ -375,7 +495,7 @@ const REG = [
   [-170, 0, 22, 5, "중앙 태평양의 섬", "wet", "dry", "엘니뇨 때 비구름이 이곳으로 옮겨 와 비가 크게 늘어난다. 라니냐 때는 가뭄이 든다."],
   [130, 36, 6, 5, "한국·일본", "warm", "cool", "엘니뇨가 발달한 겨울에 우리나라는 <b>기온이 평년보다 높고 강수량이 많은 경향</b>, 라니냐 겨울에는 기온이 낮고 강수량이 적은 경향이 있다. 다만 중위도는 다른 요인의 영향도 커서 해마다 다르다."],
 ];
-let GL = null;
+let GL = null, GL0 = null;
 function buildGlobe() {
   fresh(); const nx = 96, ny = 48, pos = [], uv = [], nor = [], idx = [];
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const p = ll(-180 + (360 * i) / nx, -90 + (180 * j) / ny, 1); pos.push(p.x * GR, p.y * GR, p.z * GR); nor.push(p.x, p.y, p.z); uv.push(i / nx, j / ny); }
@@ -389,7 +509,13 @@ function buildGlobe() {
     return tag(r[4], () => (V.Dot(p, camera.position.subtract(camera.target)) > GR * GR * 1.25 ? p : null), ""); });
   const vis = (p) => () => (V.Dot(p, camera.position.subtract(camera.target)) > GR * GR * 1.25 ? p : null);
   tag("타히티", vis(ll(-149.5, -17.5, GR * 1.02)), "dim val"); tag("다윈", vis(ll(131, -12.5, GR * 1.02)), "dim val"); tag("Niño 3.4 해역", vis(ll(-145, 9, GR * 1.02)), "dim val");
-  GL = { dt, tgs, cur: SEL.a, key: "", cat: -9 };
+  let cl = null;
+  if (REAL()) {
+    const bn = btex("earth_normal"); bn.level = 0.7; mat.bumpTexture = bn; mat.specularTexture = btex("earth_specular"); mat.specularColor = new C3(0.3, 0.29, 0.26); mat.specularPower = 64;
+    cl = mk(1.012); const cm = new B.StandardMaterial("clouds", scene), ct = btex("earth_clouds"); ct.getAlphaFromRGB = true; cm.opacityTexture = ct; cm.diffuseColor = C3.White(); cm.emissiveColor = new C3(0.45, 0.45, 0.47); cm.specularColor = C3.Black(); cm.alpha = 0.6; cm.backFaceCulling = false; cl.material = cm; cl.isPickable = false; trash.push(cm);
+    const at = B.MeshBuilder.CreateSphere("atm", { diameter: 2 * GR * 1.05, segments: 48 }, scene); at.material = GL0 = atmMat(); at.isPickable = false;
+  }
+  GL = { dt, tgs, cur: SEL.a, key: "", cat: -9, cl };
 }
 function paintGlobe(a) {
   const g = GL.dt.getContext(), W = 2048, H = 1024, px = W / 360; g.clearRect(0, 0, W, H);
@@ -406,6 +532,8 @@ function paintGlobe(a) {
   GL.dt.update();
 }
 function updGlobe(t, dt) {
+  if (GL.cl && GL0) GL0.setVector3("cam", camera.position);
+  if (GL.cl) GL.cl.rotation.y -= dt * 0.012;
   const d = SEL.a - GL.cur; GL.cur = Math.abs(d) < 0.003 ? SEL.a : GL.cur + d * (1 - Math.exp(-dt * 3));
   const key = GL.cur.toFixed(2); if (key !== GL.key) { GL.key = key; paintGlobe(GL.cur); }
   const c = GL.cur >= 0.5 ? 1 : GL.cur <= -0.5 ? -1 : 0;
@@ -472,7 +600,7 @@ const TABS = {
     panel: () => `<section class="card"><h2>적도 태평양의 바다와 대기</h2>
       <p>적도 태평양(120°E~80°W, 20°S~20°N)을 잘라 낸 블록이다. <b>윗면</b>은 해수면 온도, <b>앞면</b>은 적도를 따라 자른 바다 단면(깊이 300 m까지)이고, 그 위 16 km까지의 대기에서 공기가 도는 모습(<b>워커 순환</b>)을 입자로 보여 준다.</p>
       ${tscale}${lg([["#ffe27a", "동풍(무역풍)"], ["#ff8fc4", "서풍"], ["#ff8a5a", "상승 기류"], ["#7cc4ff", "하강 기류"], ["#7fe7ff", "용승"]])}</section>
-      ${ctrlCard()}
+      ${ctrlCard(true)}
       <section class="card"><h3>지금 상태</h3><div class="stats" id="stats"></div><p style="font-size:12.5px">무역풍·용승은 평상시를 100 %로 한 값, 영양염은 평상시를 100으로 한 값이다.</p></section>
       <section class="card"><h3>동서 방향의 수온과 수온 약층</h3><canvas id="graph" class="gr" width="760" height="560"></canvas><p style="font-size:12.5px">점선은 평상시이다. 엘니뇨 때 동태평양의 수온 약층이 깊어지고, 라니냐 때 얕아진다.</p></section>
       <section class="card"><h3>왜 이렇게 되나</h3><ul>
@@ -485,9 +613,9 @@ const TABS = {
         <li>수온·수온 약층·기압 값은 관측된 평균값에 가깝게 맞춘 <b>단순한 식</b>으로, Niño 3.4 편차 하나에 따라 함께 변한다. 실제로는 사건마다 모습이 다르다.</li>
         <li>남북 방향의 수온 분포와 해류(적도 잠류 등)는 간단히 나타냈다.</li></ul></section>
       ${selCard}` },
-  cmp: { name: "② 나란히 비교", unit: "", build: buildCmp, update: updCmp, dur: 600, loop: true, noTL: true, noGlow: true, stages: ONE, cam: [v3(0, 1.6, 0), 40, -Math.PI / 2 - 0.12, 1.45],
+  cmp: { name: "② 나란히 비교", unit: "", build: buildCmp, update: updCmp, dur: 600, loop: true, noTL: true, noGlow: true, stages: ONE, cam: [v3(0, 1.6, 0), 40, -Math.PI / 2 - 0.12, 1.45], bind: bindLook,
     cap: () => `<span class="st">라니냐 · 평상시 · 엘니뇨</span>위에서부터 라니냐(−1.5 ℃), 평상시, 엘니뇨(+2.0 ℃)이다. <b>수온 약층(흰 점선)의 기울기</b>와 <b>비구름의 위치</b>를 견주어 보자.`,
-    panel: () => `<section class="card"><h2>세 상태를 나란히</h2><p>같은 블록 세 개를 편차만 바꿔 놓았다. 무역풍이 강할수록 따뜻한 물이 서쪽으로 몰려 <b>수온 약층이 가파르게 기울고</b>, 약할수록 평평해진다.</p>${tscale}</section>
+    panel: () => `<section class="card"><h2>세 상태를 나란히</h2>${lookCard(false)}<p>같은 블록 세 개를 편차만 바꿔 놓았다. 무역풍이 강할수록 따뜻한 물이 서쪽으로 몰려 <b>수온 약층이 가파르게 기울고</b>, 약할수록 평평해진다.</p>${tscale}</section>
       <section class="card"><h3>비교표</h3>${cmpTable()}<p style="font-size:12.5px">숫자는 이 모형이 내는 값이다(무역풍·용승은 평상시 = 100 %). 기압 차는 타히티에서 다윈을 뺀 값으로, 클수록 무역풍이 강하다.</p></section>
       <section class="card"><h3>기억할 것</h3><ul><li>엘니뇨: 무역풍 <b>약화</b> → 동태평양 수온 <b>상승</b>, 수온 약층 <b>깊어짐</b>, 용승 <b>약화</b>, 동태평양 기압 <b>하강</b>·강수 <b>증가</b>.</li>
         <li>라니냐: 무역풍 <b>강화</b> → 동태평양 수온 <b>하강</b>, 수온 약층 <b>얕아짐</b>, 용승 <b>강화</b>, 서태평양 강수 <b>증가</b>.</li>
@@ -506,9 +634,9 @@ const TABS = {
         <li>엘니뇨 때 북서태평양의 태풍은 평소보다 동쪽에서 생겨 오래 발달하는 경향이 있고, 대서양의 허리케인은 줄어드는 경향이 있다.</li>
         <li>페루 앞바다는 세계적인 멸치 어장이다. 용승이 약해지면 어획이 줄고 그 먹이 사슬 전체가 흔들린다.</li></ul></section>
       ${selCard}` },
-  hist: { name: "④ 관측 기록", unit: "", build: buildHist, update: updHist, dur: HDUR, noGlow: true, stages: ST4, cam: MAINCAM, graph: (t) => oniGraph(t), cap: histCap,
+  hist: { name: "④ 관측 기록", unit: "", build: buildHist, update: updHist, dur: HDUR, noGlow: true, stages: ST4, cam: MAINCAM, graph: (t) => oniGraph(t), cap: histCap, bind: bindLook,
     meter: (t) => { const a = oniAt(t), k = catOf(a); return ["Niño 3.4 편차 (ONI)", `${sgn(a, 1)} ℃ · ${CATN[k]}`]; },
-    panel: () => `<section class="card"><h2>1950년부터의 실제 기록</h2><p>실제로 관측된 Niño 3.4 편차를 시간 막대에 실었다. 재생하면 블록의 바다와 대기가 그 값에 맞춰 움직인다(1초 = 1년).</p></section>
+    panel: () => `<section class="card"><h2>1950년부터의 실제 기록</h2>${lookCard(true)}<p>실제로 관측된 Niño 3.4 편차를 시간 막대에 실었다. 재생하면 블록의 바다와 대기가 그 값에 맞춰 움직인다(1초 = 1년).</p></section>
       <section class="card"><h3>Niño 3.4 수온 편차 그래프</h3><canvas id="graph" class="gr" width="760" height="590"></canvas><p style="font-size:12.5px">막대 하나가 3개월 평균 하나이다. 세로 흰 선이 지금 시각이다. 자료: NOAA 기후예측센터(CPC)의 해양 니뇨 지수(ONI, ERSSTv5).</p></section>
       ${stagesCard()}
       <section class="card"><h3>엘니뇨·라니냐의 판정</h3><ul><li><b>Niño 3.4 해역</b>(5°S~5°N, 170°W~120°W) 해수면 온도의 3개월 이동 평균이 평년보다 <b>0.5 ℃ 이상 높은</b> 상태가 <b>5개월 이상</b> 이어지면 엘니뇨, <b>0.5 ℃ 이상 낮은</b> 상태가 5개월 이상 이어지면 라니냐로 본다.</li>

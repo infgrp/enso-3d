@@ -1,8 +1,8 @@
 
 // ───────── 공용 조작판 ─────────
 const PRE = [[-1.5, "라니냐"], [0, "평상시"], [1.2, "엘니뇨"], [2.4, "강한 엘니뇨"]];
-function ctrlCard() {
-  return `<section class="card"><h3>상태 고르기</h3><div class="opts" id="stB">${PRE.map((p) => `<button type="button" data-a="${p[0]}">${p[1]}</button>`).join("")}</div>
+function ctrlCard(sea) {
+  return `<section class="card"><h3>상태 고르기</h3>${lookCard(sea)}<div class="opts" id="stB">${PRE.map((p) => `<button type="button" data-a="${p[0]}">${p[1]}</button>`).join("")}</div>
     <div class="sl"><span>Niño 3.4 해역 수온 편차</span><b id="aV"></b></div>
     <input type="range" id="aS" min="-2" max="2.5" step="0.05" value="${SEL.a}" aria-label="Niño 3.4 수온 편차">
     <div class="slx"><span>−2 ℃ (라니냐)</span><span>+2.5 ℃ (엘니뇨)</span></div>
@@ -15,7 +15,7 @@ function syncCtrl() {
 }
 function bindCtrl() {
   const set = (a) => { SEL.a = a; syncCtrl(); };
-  $("aS").oninput = (e) => set(+e.target.value); $("stB").querySelectorAll("button").forEach((b) => (b.onclick = () => set(+b.dataset.a))); syncCtrl();
+  $("aS").oninput = (e) => set(+e.target.value); $("stB").querySelectorAll("button").forEach((b) => (b.onclick = () => set(+b.dataset.a))); syncCtrl(); bindLook();
 }
 const capOf = (a) => { const k = catOf(a); return `<span class="st" style="color:${CATC[k]}">${CATN[k]} <small style="font-weight:400;color:#a9b9cc">(Niño 3.4 편차 ${sgn(a, 1)} ℃)</small></span>${CAPS[k]}`; };
 const ONE = [{ t0: 0, n: "", d: "" }];
@@ -99,7 +99,7 @@ const REG = [
   [-170, 0, 22, 5, "중앙 태평양의 섬", "wet", "dry", "엘니뇨 때 비구름이 이곳으로 옮겨 와 비가 크게 늘어난다. 라니냐 때는 가뭄이 든다."],
   [130, 36, 6, 5, "한국·일본", "warm", "cool", "엘니뇨가 발달한 겨울에 우리나라는 <b>기온이 평년보다 높고 강수량이 많은 경향</b>, 라니냐 겨울에는 기온이 낮고 강수량이 적은 경향이 있다. 다만 중위도는 다른 요인의 영향도 커서 해마다 다르다."],
 ];
-let GL = null;
+let GL = null, GL0 = null;
 function buildGlobe() {
   fresh(); const nx = 96, ny = 48, pos = [], uv = [], nor = [], idx = [];
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const p = ll(-180 + (360 * i) / nx, -90 + (180 * j) / ny, 1); pos.push(p.x * GR, p.y * GR, p.z * GR); nor.push(p.x, p.y, p.z); uv.push(i / nx, j / ny); }
@@ -113,7 +113,13 @@ function buildGlobe() {
     return tag(r[4], () => (V.Dot(p, camera.position.subtract(camera.target)) > GR * GR * 1.25 ? p : null), ""); });
   const vis = (p) => () => (V.Dot(p, camera.position.subtract(camera.target)) > GR * GR * 1.25 ? p : null);
   tag("타히티", vis(ll(-149.5, -17.5, GR * 1.02)), "dim val"); tag("다윈", vis(ll(131, -12.5, GR * 1.02)), "dim val"); tag("Niño 3.4 해역", vis(ll(-145, 9, GR * 1.02)), "dim val");
-  GL = { dt, tgs, cur: SEL.a, key: "", cat: -9 };
+  let cl = null;
+  if (REAL()) {
+    const bn = btex("earth_normal"); bn.level = 0.7; mat.bumpTexture = bn; mat.specularTexture = btex("earth_specular"); mat.specularColor = new C3(0.3, 0.29, 0.26); mat.specularPower = 64;
+    cl = mk(1.012); const cm = new B.StandardMaterial("clouds", scene), ct = btex("earth_clouds"); ct.getAlphaFromRGB = true; cm.opacityTexture = ct; cm.diffuseColor = C3.White(); cm.emissiveColor = new C3(0.45, 0.45, 0.47); cm.specularColor = C3.Black(); cm.alpha = 0.6; cm.backFaceCulling = false; cl.material = cm; cl.isPickable = false; trash.push(cm);
+    const at = B.MeshBuilder.CreateSphere("atm", { diameter: 2 * GR * 1.05, segments: 48 }, scene); at.material = GL0 = atmMat(); at.isPickable = false;
+  }
+  GL = { dt, tgs, cur: SEL.a, key: "", cat: -9, cl };
 }
 function paintGlobe(a) {
   const g = GL.dt.getContext(), W = 2048, H = 1024, px = W / 360; g.clearRect(0, 0, W, H);
@@ -130,6 +136,8 @@ function paintGlobe(a) {
   GL.dt.update();
 }
 function updGlobe(t, dt) {
+  if (GL.cl && GL0) GL0.setVector3("cam", camera.position);
+  if (GL.cl) GL.cl.rotation.y -= dt * 0.012;
   const d = SEL.a - GL.cur; GL.cur = Math.abs(d) < 0.003 ? SEL.a : GL.cur + d * (1 - Math.exp(-dt * 3));
   const key = GL.cur.toFixed(2); if (key !== GL.key) { GL.key = key; paintGlobe(GL.cur); }
   const c = GL.cur >= 0.5 ? 1 : GL.cur <= -0.5 ? -1 : 0;
@@ -196,7 +204,7 @@ const TABS = {
     panel: () => `<section class="card"><h2>적도 태평양의 바다와 대기</h2>
       <p>적도 태평양(120°E~80°W, 20°S~20°N)을 잘라 낸 블록이다. <b>윗면</b>은 해수면 온도, <b>앞면</b>은 적도를 따라 자른 바다 단면(깊이 300 m까지)이고, 그 위 16 km까지의 대기에서 공기가 도는 모습(<b>워커 순환</b>)을 입자로 보여 준다.</p>
       ${tscale}${lg([["#ffe27a", "동풍(무역풍)"], ["#ff8fc4", "서풍"], ["#ff8a5a", "상승 기류"], ["#7cc4ff", "하강 기류"], ["#7fe7ff", "용승"]])}</section>
-      ${ctrlCard()}
+      ${ctrlCard(true)}
       <section class="card"><h3>지금 상태</h3><div class="stats" id="stats"></div><p style="font-size:12.5px">무역풍·용승은 평상시를 100 %로 한 값, 영양염은 평상시를 100으로 한 값이다.</p></section>
       <section class="card"><h3>동서 방향의 수온과 수온 약층</h3><canvas id="graph" class="gr" width="760" height="560"></canvas><p style="font-size:12.5px">점선은 평상시이다. 엘니뇨 때 동태평양의 수온 약층이 깊어지고, 라니냐 때 얕아진다.</p></section>
       <section class="card"><h3>왜 이렇게 되나</h3><ul>
@@ -209,9 +217,9 @@ const TABS = {
         <li>수온·수온 약층·기압 값은 관측된 평균값에 가깝게 맞춘 <b>단순한 식</b>으로, Niño 3.4 편차 하나에 따라 함께 변한다. 실제로는 사건마다 모습이 다르다.</li>
         <li>남북 방향의 수온 분포와 해류(적도 잠류 등)는 간단히 나타냈다.</li></ul></section>
       ${selCard}` },
-  cmp: { name: "② 나란히 비교", unit: "", build: buildCmp, update: updCmp, dur: 600, loop: true, noTL: true, noGlow: true, stages: ONE, cam: [v3(0, 1.6, 0), 40, -Math.PI / 2 - 0.12, 1.45],
+  cmp: { name: "② 나란히 비교", unit: "", build: buildCmp, update: updCmp, dur: 600, loop: true, noTL: true, noGlow: true, stages: ONE, cam: [v3(0, 1.6, 0), 40, -Math.PI / 2 - 0.12, 1.45], bind: bindLook,
     cap: () => `<span class="st">라니냐 · 평상시 · 엘니뇨</span>위에서부터 라니냐(−1.5 ℃), 평상시, 엘니뇨(+2.0 ℃)이다. <b>수온 약층(흰 점선)의 기울기</b>와 <b>비구름의 위치</b>를 견주어 보자.`,
-    panel: () => `<section class="card"><h2>세 상태를 나란히</h2><p>같은 블록 세 개를 편차만 바꿔 놓았다. 무역풍이 강할수록 따뜻한 물이 서쪽으로 몰려 <b>수온 약층이 가파르게 기울고</b>, 약할수록 평평해진다.</p>${tscale}</section>
+    panel: () => `<section class="card"><h2>세 상태를 나란히</h2>${lookCard(false)}<p>같은 블록 세 개를 편차만 바꿔 놓았다. 무역풍이 강할수록 따뜻한 물이 서쪽으로 몰려 <b>수온 약층이 가파르게 기울고</b>, 약할수록 평평해진다.</p>${tscale}</section>
       <section class="card"><h3>비교표</h3>${cmpTable()}<p style="font-size:12.5px">숫자는 이 모형이 내는 값이다(무역풍·용승은 평상시 = 100 %). 기압 차는 타히티에서 다윈을 뺀 값으로, 클수록 무역풍이 강하다.</p></section>
       <section class="card"><h3>기억할 것</h3><ul><li>엘니뇨: 무역풍 <b>약화</b> → 동태평양 수온 <b>상승</b>, 수온 약층 <b>깊어짐</b>, 용승 <b>약화</b>, 동태평양 기압 <b>하강</b>·강수 <b>증가</b>.</li>
         <li>라니냐: 무역풍 <b>강화</b> → 동태평양 수온 <b>하강</b>, 수온 약층 <b>얕아짐</b>, 용승 <b>강화</b>, 서태평양 강수 <b>증가</b>.</li>
@@ -230,9 +238,9 @@ const TABS = {
         <li>엘니뇨 때 북서태평양의 태풍은 평소보다 동쪽에서 생겨 오래 발달하는 경향이 있고, 대서양의 허리케인은 줄어드는 경향이 있다.</li>
         <li>페루 앞바다는 세계적인 멸치 어장이다. 용승이 약해지면 어획이 줄고 그 먹이 사슬 전체가 흔들린다.</li></ul></section>
       ${selCard}` },
-  hist: { name: "④ 관측 기록", unit: "", build: buildHist, update: updHist, dur: HDUR, noGlow: true, stages: ST4, cam: MAINCAM, graph: (t) => oniGraph(t), cap: histCap,
+  hist: { name: "④ 관측 기록", unit: "", build: buildHist, update: updHist, dur: HDUR, noGlow: true, stages: ST4, cam: MAINCAM, graph: (t) => oniGraph(t), cap: histCap, bind: bindLook,
     meter: (t) => { const a = oniAt(t), k = catOf(a); return ["Niño 3.4 편차 (ONI)", `${sgn(a, 1)} ℃ · ${CATN[k]}`]; },
-    panel: () => `<section class="card"><h2>1950년부터의 실제 기록</h2><p>실제로 관측된 Niño 3.4 편차를 시간 막대에 실었다. 재생하면 블록의 바다와 대기가 그 값에 맞춰 움직인다(1초 = 1년).</p></section>
+    panel: () => `<section class="card"><h2>1950년부터의 실제 기록</h2>${lookCard(true)}<p>실제로 관측된 Niño 3.4 편차를 시간 막대에 실었다. 재생하면 블록의 바다와 대기가 그 값에 맞춰 움직인다(1초 = 1년).</p></section>
       <section class="card"><h3>Niño 3.4 수온 편차 그래프</h3><canvas id="graph" class="gr" width="760" height="590"></canvas><p style="font-size:12.5px">막대 하나가 3개월 평균 하나이다. 세로 흰 선이 지금 시각이다. 자료: NOAA 기후예측센터(CPC)의 해양 니뇨 지수(ONI, ERSSTv5).</p></section>
       ${stagesCard()}
       <section class="card"><h3>엘니뇨·라니냐의 판정</h3><ul><li><b>Niño 3.4 해역</b>(5°S~5°N, 170°W~120°W) 해수면 온도의 3개월 이동 평균이 평년보다 <b>0.5 ℃ 이상 높은</b> 상태가 <b>5개월 이상</b> 이어지면 엘니뇨, <b>0.5 ℃ 이상 낮은</b> 상태가 5개월 이상 이어지면 라니냐로 본다.</li>

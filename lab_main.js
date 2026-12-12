@@ -100,13 +100,13 @@ function mkCloud(root) {
   const parts = [], S = (x, y, z, d, sy = 1) => { const s = B.MeshBuilder.CreateSphere("cl", { diameter: d, segments: 10 }, scene); s.position.set(x, y, z); s.scaling.y = sy; parts.push(s); };
   S(0, 2.9, 0, 2.6, 0.55); S(-1.1, 2.8, 0.3, 1.8, 0.6); S(1.1, 2.85, -0.2, 1.9, 0.6); S(0, 3.7, 0, 2.0); S(-0.5, 4.5, 0.2, 1.7); S(0.45, 4.3, -0.3, 1.6); S(0, 5.2, 0, 1.5);
   S(0, 5.95, 0, 3.4, 0.3); S(-1.2, 5.9, 0.2, 2.0, 0.3); S(1.3, 5.92, -0.1, 2.1, 0.3);
-  const m = B.Mesh.MergeMeshes(parts, true); m.material = M("#f2f5fa", { e: 0.6, s: 0.05 }); m.metadata = { info: INFO.cloud }; m.parent = root;
+  let m, cm = null; if (REAL()) { parts.forEach((p) => p.dispose()); cm = cloudMat("#ffffff", 2.3, 6.1); m = puffs(realCloudParts(), root, cm, INFO.cloud); } else { m = B.Mesh.MergeMeshes(parts, true); m.material = M("#f2f5fa", { e: 0.6, s: 0.05 }); m.metadata = { info: INFO.cloud }; m.parent = root; }
   const rain = new Dyn(cylM(5), 46, "#a9d4ff", null, UNLIT); rain.m.parent = root;
   const ph = Array.from({ length: 46 }, () => [rr(-1.5, 1.5), rr(-1.2, 1.2), rnd()]);
-  return { m, rain, ph, x: 0, k: 0 };
+  return { m, rain, ph, x: 0, k: 0, cm };
 }
 function setCloud(c, x, z, k, surf, time) {
-  c.x = x; c.k = k; c.m.setEnabled(k > 0.06); c.m.position.set(x, 0, z); c.m.scaling.set(0.55 + 0.5 * k, 0.75 + 0.25 * k, 0.55 + 0.5 * k);
+  c.x = x; c.k = k; if (c.cm) { c.cm.setFloat("dark", clamp(k)); c.cm.setVector3("cam", camera.position); } c.m.setEnabled(k > 0.06); c.m.position.set(x, 0, z); c.m.scaling.set(0.55 + 0.5 * k, 0.75 + 0.25 * k, 0.55 + 0.5 * k);
   const top = 2.6 * (0.75 + 0.25 * k), p = new V(), d = v3(0.12, -1, 0);
   for (let i = 0; i < c.ph.length; i++) {
     const q = c.ph[i]; if (k < 0.25 || i > c.ph.length * k) { c.rain.hide(i); continue; }
@@ -127,19 +127,27 @@ class Block {
     for (let i = 0; i <= NXT; i++) for (let j = 0; j < 2; j++) { pos.push(-XW + (2 * XW * i) / NXT, 0, j ? ZW : -ZW); uv.push(i / NXT, j); }
     for (let i = 0; i < NXT; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     const top = (this.top = new B.Mesh("topM", scene)); const vd = new B.VertexData(); vd.positions = pos; vd.uvs = uv; vd.indices = idx; vd.normals = pos.map((_, k) => (k % 3 === 1 ? 1 : 0)); vd.applyToMesh(top, true);
-    top.material = unlitTex(this.topDT); top.parent = root; top.metadata = { info: INFO.map }; this.topPos = pos; this.NXT = NXT;
+    top.material = REAL() ? (this.seaM = seaMat(this.topDT)) : unlitTex(this.topDT); top.parent = root; top.metadata = { info: INFO.map }; this.topPos = pos; this.NXT = NXT;
     // 앞면(적도 연직 단면)
     this.FW = 512; this.FH = 176; this.fTop = 0.5;
     this.secDT = new B.DynamicTexture("sec", { width: this.FW, height: this.FH }, scene, true); this.secImg = this.secDT.getContext().createImageData(this.FW, this.FH);
     const sec = B.MeshBuilder.CreatePlane("secM", { width: 2 * XW, height: this.fTop + HO }, scene); sec.position.set(0, (this.fTop - HO) / 2, -ZW); sec.material = unlitTex(this.secDT, true); sec.parent = root; sec.metadata = { info: INFO.sea };
     // 바다 몸통과 육지
     const body = B.MeshBuilder.CreateBox("body", { width: 2 * XW, height: HO - 0.7, depth: 2 * ZW - 0.04 }, scene); body.position.set(0, -HO / 2 - 0.35, 0.03); body.material = M("#0d2c5c", { e: 0.25, s: 0.05 }); body.parent = root; body.isPickable = false;
+    if (REAL()) {
+      const le = (this.landE = terrain(XW, XW + EW, hEast, (x) => smooth(0.6, 0.8, (x - XW) / EW))); le.material = this.landEM = landMat(this.s); le.parent = root; le.metadata = { info: INFO.sam };
+      const lw = (this.landW = terrain(-XW - WW, -XW, hWest, () => 1, 18)); lw.material = this.landWM = landMat(this.s); lw.parent = root; lw.metadata = { info: INFO.ind };
+      const dp = B.MeshBuilder.CreatePlane("deep", { width: 2 * XW, height: HO }, scene); dp.position.set(0, -HO / 2, -ZW - 0.03); dp.material = this.deepM = deepMat(); dp.parent = root; dp.isPickable = false;
+      this.smokeM = cloudMat("#74675c", 0.5, 3.8, 0.75); this.smoke = puffs([[0, 0.8, 0, 0.6], [0.25, 1.3, 0.1, 0.8], [0.6, 1.9, 0.1, 1.0], [1.0, 2.5, 0.2, 1.2], [1.5, 3.0, 0.1, 1.4], [2.1, 3.3, 0.2, 1.5], [0.1, 0.8, 2.4, 0.5], [0.3, 1.3, 2.5, 0.7], [0.7, 1.8, 2.5, 0.9], [1.2, 2.3, 2.6, 1.1]], root, this.smokeM, "<b>산불 연기</b> — 엘니뇨 때 인도네시아·오스트레일리아 쪽은 하강 기류 아래 놓여 비가 줄고, 숲이 메말라 큰 산불이 나기 쉽다(1997년 인도네시아 산불과 연무).");
+      this.smoke.position.set(-XW - 1.5, 0.3, -1.6);
+    } else {
     const sam = B.MeshBuilder.CreateBox("sam", { width: 1.6, height: HO + 0.55, depth: 2 * ZW }, scene); sam.position.set(XW + 0.8, (0.55 - HO) / 2, 0); sam.material = M("#7a5a3c", { e: 0.25, s: 0.05 }); sam.parent = root; sam.metadata = { info: INFO.sam };
     seed = 11; const and = []; for (let k = 0; k < 9; k++) { const c = B.MeshBuilder.CreateCylinder("an", { height: rr(0.5, 1.1), diameterTop: 0, diameterBottom: rr(0.9, 1.3), tessellation: 7 }, scene); c.position.set(XW + rr(0.7, 1.1), 0.55 + 0.3, -ZW + 0.5 + k * 0.88); and.push(c); }
     const andes = B.Mesh.MergeMeshes(and, true); andes.material = M("#8d7458", { e: 0.25, s: 0.05 }); andes.parent = root; andes.metadata = { info: INFO.sam };
     const ind = B.MeshBuilder.CreateBox("ind", { width: 1.2, height: HO + 0.28, depth: 2 * ZW }, scene); ind.position.set(-XW - 0.6, (0.28 - HO) / 2, 0); ind.material = M("#4f7a45", { e: 0.25, s: 0.05 }); ind.parent = root; ind.metadata = { info: INFO.ind };
+    }
     // 대기 뒤판(높이감)
-    const back = B.MeshBuilder.CreatePlane("back", { width: 2 * XW + 2.8, height: HA }, scene); back.position.set(0.2, HA / 2, ZW); const bm = new B.StandardMaterial("bk", scene); bm.disableLighting = true; bm.emissiveColor = new C3(0.35, 0.55, 0.85); bm.alpha = 0.1; bm.backFaceCulling = false; back.material = bm; back.parent = root; back.isPickable = false; trash.push(bm);
+    const back = B.MeshBuilder.CreatePlane("back", { width: 2 * XW + 2.8, height: HA }, scene); back.position.set(0.2, HA / 2, ZW); const bm = REAL() ? unlitTex(skyTex(), true) : new B.StandardMaterial("bk", scene); if (!REAL()) { bm.disableLighting = true; bm.emissiveColor = new C3(0.35, 0.55, 0.85); bm.alpha = 0.1; bm.backFaceCulling = false; } back.material = bm; back.parent = root; back.isPickable = false; trash.push(bm);
     // 대기·해수 입자
     seed = 5; this.NA = this.full ? 520 : 300; this.ap = new Float32Array(this.NA * 3);
     for (let i = 0; i < this.NA; i++) { this.ap[i * 3] = rr(-XW, XW); this.ap[i * 3 + 1] = rr(0.03, 0.97); this.ap[i * 3 + 2] = rr(-ZW + 0.3, ZW - 0.5); }
@@ -189,10 +197,10 @@ class Block {
       for (let x = 0; x < W; x++) {
         const k = (r * W + x) * 4, xi = col[x * 2 + 1], e15 = xi * Math.sqrt(xi);
         const off = 29.2 + ((lat > 0 ? 27.6 : 23.6) - 29.2) * e15 + Math.max(o.a, -1) * 0.45 * xi - pole, T = w * col[x * 2] + (1 - w) * off;
-        tcol(T, c);
-        if (src) { const R = src[k], G = src[k + 1], Bl = src[k + 2]; if (Bl > R + 8 && Bl >= G - 6) { t[k] = c[0] * 0.86 + R * 0.3; t[k + 1] = c[1] * 0.86 + G * 0.3; t[k + 2] = c[2] * 0.86 + Bl * 0.3; } else { t[k] = Math.min(255, R * 1.35 + 14); t[k + 1] = Math.min(255, G * 1.35 + 14); t[k + 2] = Math.min(255, Bl * 1.35 + 14); } }
+        tcol(T, c); let al = src ? 140 : 255;
+        if (src) { const R = src[k], G = src[k + 1], Bl = src[k + 2]; if (Bl > R + 8 && Bl >= G - 6) { al = 255; t[k] = c[0] * 0.86 + R * 0.3; t[k + 1] = c[1] * 0.86 + G * 0.3; t[k + 2] = c[2] * 0.86 + Bl * 0.3; } else { t[k] = Math.min(255, R * 1.35 + 14); t[k + 1] = Math.min(255, G * 1.35 + 14); t[k + 2] = Math.min(255, Bl * 1.35 + 14); } }
         else { t[k] = c[0]; t[k + 1] = c[1]; t[k + 2] = c[2]; }
-        t[k + 3] = 255;
+        t[k + 3] = al;
       }
     }
     const tg = this.topDT.getContext(); tg.putImageData(this.topImg, 0, 0);
@@ -211,12 +219,16 @@ class Block {
     const uw = 2.3 * Math.max(0, o.Bo); this.aUpw.setEnabled(uw > 0.3); this.aUpw.position.set(XW - 0.75, -3.6, -ZW - 0.14); this.aUpw.scaling.set(Math.min(uw, 3.2), 1.6, 0.4);
     const cu = -2.6 * o.Bo; this.aCur.setEnabled(Math.abs(cu) > 0.25); this.aCur.position.set(1.5 - cu / 2, eta(o, 0) - 0.42, -ZW - 0.14); this.aCur.scaling.set(cu, 1.2, 0.4);
     this.trade0 = tradeOf(o, this.F) / TRADE0;
+    if (this.seaM) { this.seaM.setFloat("flow", clamp(this.trade0 * 1.3, 0.12, 2.2)); this.landWM.setFloat("dry", smooth(0.6, 2.0, this.cur)); this.landEM.setFloat("wet", smooth(0.7, 2.0, this.cur)); }
   }
   step(dt) {
     const d = this.tgt - this.cur;
     if (Math.abs(d) > 0.002) { this.cur += d * (1 - Math.exp(-dt * 3)); if (Math.abs(this.tgt - this.cur) <= 0.002) this.cur = this.tgt; this.o = derive(this.cur); this.dirty = true; }
     if (this.dirty) { this.paint(); this.dirty = false; }
-    this.time += dt; const o = this.o, F = this.F, Wv = this.W, p = this._p, dir = this._d, ap = this.ap, PI = Math.PI;
+    this.time += dt;
+    if (this.seaM) { this.sstK = (this.sstK || 0) + ((SSTV ? 1 : 0) - (this.sstK || 0)) * Math.min(1, dt * 4); const cp = camera.position; this.seaM.setFloat("t", this.time); this.seaM.setFloat("sst", this.sstK); this.seaM.setFloat("sc", this.s); this.seaM.setVector3("cam", cp);
+      this.deepM.setFloat("t", this.time); this.deepM.setFloat("upw", Math.max(0, this.o.Bo)); const dr = smooth(0.7, 2.0, this.cur); this.smoke.setEnabled(dr > 0.08); this.smoke.scaling.set(0.6 + 0.4 * dr, 0.35 + 0.65 * dr, 1); this.smoke.position.x = -XW - 1.5 + 0.12 * Math.sin(this.time * 0.6); this.smokeM.setVector3("cam", cp); this.smokeM.setFloat("dark", 0); this.smokeM.setFloat("al", 0.75 * dr); }
+    const o = this.o, F = this.F, Wv = this.W, p = this._p, dir = this._d, ap = this.ap, PI = Math.PI;
     // 대기 입자: dx/dt = A·F·π·cos(πζ), dζ/dt = A·w·sin(πζ)
     for (let i = 0; i < this.NA; i++) {
       let x = ap[i * 3], z = ap[i * 3 + 1];

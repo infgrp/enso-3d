@@ -25,6 +25,13 @@
 - 동태평양 수온 약층의 깊이(오른쪽 위 큰 숫자), 용승 화살표와 해수 입자
 - 타히티와 다윈의 기압(남방 진동)
 
+## 겉모습 두 가지
+
+- **사실적으로**(기본): 물결치고 하늘을 비추는 바다, 사진 재질의 땅(열대 우림·해안 사막·안데스의 암석과 눈·단면의 암석층), 부피감 있는 적란운과 빗줄기, 높이에 따라 옅어지는 하늘, 단면 앞의 빛줄기·부유물·용승 흐름. 엘니뇨 때는 인도네시아 쪽 숲이 메마르고 산불 연기가 오르며, 페루 해안 사막에 풀이 돋고 비구름이 생긴다. 지구본에는 구름층·대기 테두리·바다 반짝임이 더해진다.
+- **구분 색으로**: 예전의 단순한 색 모습. 주소에 `?look=flat` 을 붙여도 된다.
+- 사실적으로 볼 때 "바다 윗면"을 **실제처럼 ↔ 수온 색**으로 바꿀 수 있다. 실제처럼 볼 때도 따뜻한 물은 청록빛, 찬 물은 짙은 남색으로 은은히 구분된다. 앞면 단면의 수온 색과 수온 약층은 어느 쪽에서나 그대로다.
+- 내용·모형·수치·그래프는 두 모습에서 같다.
+
 ## 모형의 가정
 
 - Niño 3.4 편차 하나(a)에 따라 모든 값이 함께 변하는 단순한 식이다. 평상시 값은 관측 평균에 가깝게 맞췄다: 수온 약층 서쪽 약 160~175 m·동쪽 약 50 m, 표층 수온 서쪽 약 29.5 ℃·동쪽 약 24 ℃, 해수면 높이 차 약 40 cm, 타히티 1012.5 hPa·다윈 1009.7 hPa.
@@ -36,11 +43,13 @@
 
 ## 파일
 
-- `lab.json` 제목 등, `oni_data.js` 관측 자료, `lab_main.js` 모형과 블록, `lab_tabs.js` 탭과 설명
-- `sh build.sh` → 세 파일을 `lab.js` 로 합치고 `D:\python_projects\_labkit\mklab.py` 로 `index.html` 을 만든다. 고칠 때는 `lab_main.js`·`lab_tabs.js` 를 고치고 다시 실행한다.
+- `lab.json` 제목 등, `oni_data.js` 관측 자료, `lab_main.js` 모형과 블록, `lab_real.js` 사실적으로 보기(셰이더·지형·구름), `lab_tabs.js` 탭과 설명
+- `sh build.sh` → 네 파일을 `lab.js` 로 합치고 `D:\python_projects\_labkit\mklab.py` 로 `index.html` 을 만든다. 고칠 때는 `lab_main.js`·`lab_real.js`·`lab_tabs.js` 를 고치고 다시 실행한다.
 - 확인은 `py -3.12 -m http.server` 로 띄워서 본다(file:// 로 열면 지도 텍스처를 읽지 못한다).
 
 ## 출처
 
 - 지구 텍스처: Solar System Scope (https://www.solarsystemscope.com/textures/), CC BY 4.0. `textures/earth_daymap.jpg`, 태평양 부분을 잘라 낸 `textures/pacific_equator.jpg`
 - Niño 3.4 편차: NOAA Climate Prediction Center, Oceanic Niño Index (ERSSTv5), https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt (2026-12-11 내려받음, 1950년 12~2월부터 2026년 9~11월까지 922개 값)
+- 지구본의 구름·노멀·반사 지도: Solar System Scope, CC BY 4.0. `textures/earth_clouds.jpg`, `earth_normal.jpg`, `earth_specular.jpg` (크기를 줄여 씀)
+- 땅 질감 사진: Poly Haven (https://polyhaven.com), CC0, 1k Diffuse. `ph_aerial_grass_rock.jpg`(aerial_grass_rock, 숲·풀), `ph_dirt.jpg`(dirt, 흙), `ph_aerial_rocks_02.jpg`(aerial_rocks_02, 암석·단면), `ph_aerial_sand.jpg`(aerial_sand, 해안 사막)
